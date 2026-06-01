@@ -1,0 +1,12 @@
+# Generated voiceover clips — regenerated on demand, not source.
+output/
+
+# Python
+__pycache__/
+*.pyc
+
+# Local model cache (also kept in a Docker volume, never in the repo)
+cache/
+
+# macOS
+.DS_Store

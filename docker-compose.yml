@@ -1,0 +1,16 @@
+services:
+  tts:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      # App source, read-only: edit the UI on the host and just refresh the page.
+      - ./app:/srv/app:ro
+      # Generated MP3s land here on the host, ready for your video editor.
+      - ./output:/output
+      # Model cache: downloaded once on first generate, reused after (offline).
+      - model-cache:/cache
+    restart: unless-stopped
+
+volumes:
+  model-cache:
