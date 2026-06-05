@@ -12,13 +12,48 @@ import numpy as np
 import soundfile as sf
 from pydub import AudioSegment
 
+from huggingface_hub import hf_hub_download
+
 from kokoro import KPipeline
 
 from .voices import lang_for
 
 SAMPLE_RATE = 24000  # Kokoro's fixed output rate.
 
+# Everything Kokoro pulls from HF to render a voice: the shared model (config +
+# weights) plus the per-voice embedding. All three must be cached to work offline.
+REPO_ID = "hexgrad/Kokoro-82M"
+_MODEL_FILES = ("config.json", "kokoro-v1_0.pth")
+
 _pipelines: dict[str, KPipeline] = {}
+
+
+def voice_available(voice: str) -> bool:
+    """True if this voice can be rendered without a network call (all files cached).
+
+    Probes the HF cache with local_files_only so it never touches the network:
+    a cached file resolves to a path, a missing one raises (LocalEntryNotFoundError,
+    which subclasses FileNotFoundError/ValueError — we catch broadly so any failure
+    to resolve a cached file is treated as "not available").
+    """
+    files = [*_MODEL_FILES, f"voices/{voice}.pt"]
+    try:
+        for filename in files:
+            hf_hub_download(repo_id=REPO_ID, filename=filename, local_files_only=True)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def hf_online() -> bool:
+    """True if Hugging Face is reachable, so an uncached voice could still download."""
+    import urllib.request
+
+    try:
+        urllib.request.urlopen("https://huggingface.co", timeout=5)
+        return True
+    except OSError:
+        return False
 
 
 def _pipeline(lang_code: str) -> KPipeline:

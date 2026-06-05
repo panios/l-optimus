@@ -9,7 +9,10 @@ VOICES = [
     {"id": "am_michael", "label": "Michael — US male", "lang": "a"},
     {"id": "am_puck", "label": "Puck — US male (bright)", "lang": "a"},
     {"id": "bf_emma", "label": "Emma — UK female", "lang": "b"},
-    {"id": "bm_george", "label": "George — UK male", "lang": "b"},
+    {"id": "bm_george", "label": "George — UK male (butler)", "lang": "b"},
+    {"id": "bm_daniel", "label": "Daniel — UK male", "lang": "b"},
+    {"id": "bm_fable", "label": "Fable — UK male", "lang": "b"},
+    {"id": "bm_lewis", "label": "Lewis — UK male", "lang": "b"},
 ]
 
 VOICE_IDS = {v["id"] for v in VOICES}

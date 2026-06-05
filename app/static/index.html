@@ -146,6 +146,11 @@
     const fileListEl = $("#filelist");
     const statusEl = $("#status");
 
+    // Clips are named from the snippet text, so re-rendering the same text with a
+    // different voice reuses the filename/URL — the browser would then play its
+    // cached copy (old voice). Bump this each generate so the audio URL is unique.
+    let cacheBust = 0;
+
     function renumber() {
       [...snippetsEl.children].forEach((row, i) => {
         row.querySelector(".num").textContent = i + 1;
@@ -189,7 +194,7 @@
       for (const f of files) {
         const el = document.createElement("div");
         el.className = "file";
-        const src = `/audio/${encodeURIComponent(f.name)}`;
+        const src = `/audio/${encodeURIComponent(f.name)}?v=${cacheBust}`;
         el.innerHTML = `
           <div class="grow">
             <div class="name">${f.name}</div>
@@ -201,16 +206,35 @@
       }
     }
 
-    async function loadVoices() {
-      const { voices, default: def } = await (await fetch("/api/voices")).json();
+    let voiceData = { voices: [], def: null };
+
+    // (Re)build the dropdown from cached voice data. An uncached voice only fails
+    // when offline (online, Generate downloads it on first use), so we grey it out
+    // ONLY while offline. Called again on online/offline events — no re-fetch needed.
+    function renderVoices() {
+      const { voices, def } = voiceData;
       const sel = $("#voice");
+      const prev = sel.value;
+      const offline = !navigator.onLine;
       sel.innerHTML = "";
       for (const v of voices) {
         const o = document.createElement("option");
-        o.value = v.id; o.textContent = v.label;
-        if (v.id === def) o.selected = true;
+        o.value = v.id;
+        const blocked = offline && !v.available;  // can't download right now
+        o.textContent = blocked ? `${v.label} — not downloaded` : v.label;
+        o.disabled = blocked;
         sel.appendChild(o);
       }
+      // Keep the user's pick if it's still selectable; else default; else first usable.
+      const usable = (id) => voices.find((v) => v.id === id && !(offline && !v.available));
+      const pick = usable(prev) || usable(def) || voices.find((v) => !(offline && !v.available));
+      if (pick) sel.value = pick.id;
+    }
+
+    async function loadVoices() {
+      const { voices, default: def } = await (await fetch("/api/voices")).json();
+      voiceData = { voices, def };
+      renderVoices();
     }
 
     async function loadFiles() {
@@ -226,6 +250,10 @@
       const btn = $("#generate");
       btn.disabled = true;
       setStatus(`Generating ${snippets.length} clip${snippets.length > 1 ? "s" : ""}… first run downloads the model, so it may take a minute.`);
+      // Abort a stuck request (e.g. network hang on flaky WiFi) so the button can't
+      // freeze disabled forever. Generous: the first run downloads ~327 MB.
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5 * 60 * 1000);
       try {
         const res = await fetch("/api/generate", {
           method: "POST",
@@ -235,23 +263,33 @@
             voice: $("#voice").value,
             speed: parseFloat($("#speed").value),
           }),
+          signal: ctrl.signal,
         });
         if (!res.ok) {
           const { detail } = await res.json().catch(() => ({ detail: res.statusText }));
           throw new Error(detail);
         }
         const { files } = await res.json();
+        cacheBust++;  // fresh URLs so the browser fetches the just-rendered clips
         renderFiles(files);
+        loadVoices();  // a new voice may have just downloaded — refresh availability
         setStatus(`Done — ${files.length} clip${files.length > 1 ? "s" : ""} in ./output.`);
       } catch (e) {
-        setStatus("Error: " + e.message, true);
+        const msg = e.name === "AbortError"
+          ? "Timed out — the request took too long (network down while fetching the model?)."
+          : "Error: " + e.message;
+        setStatus(msg, true);
       } finally {
+        clearTimeout(timer);
         btn.disabled = false;
       }
     }
 
     $("#add").onclick = () => addSnippet();
     $("#generate").onclick = generate;
+    // Re-grey/un-grey uncached voices when connectivity changes (no re-fetch needed).
+    window.addEventListener("online", renderVoices);
+    window.addEventListener("offline", renderVoices);
 
     addSnippet();
     loadVoices();

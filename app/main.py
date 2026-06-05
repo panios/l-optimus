@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
-from .tts import synthesize
+from .tts import hf_online, synthesize, voice_available
 from .voices import DEFAULT_VOICE, VOICE_IDS, VOICES
 
 OUTPUT_DIR = Path("/output")
@@ -47,7 +47,10 @@ def index() -> str:
 
 @app.get("/api/voices")
 def list_voices() -> dict:
-    return {"voices": VOICES, "default": DEFAULT_VOICE}
+    # Tag each voice with whether it's cached locally; the UI greys out the rest,
+    # since an uncached voice can't be rendered offline (and we don't fetch on select).
+    voices = [{**v, "available": voice_available(v["id"])} for v in VOICES]
+    return {"voices": voices, "default": DEFAULT_VOICE}
 
 
 @app.get("/api/files")
@@ -62,6 +65,17 @@ def generate(req: GenerateRequest) -> dict:
         raise HTTPException(400, "Add at least one non-empty snippet.")
     if req.voice not in VOICE_IDS:
         raise HTTPException(400, f"Unknown voice: {req.voice}")
+    # Don't start a run we can't finish: an uncached voice needs a download, which
+    # only works online. If it's not cached AND we're offline, bail early with a clear
+    # message instead of wiping existing clips and crashing mid-synthesis. When online,
+    # fall through — Kokoro fetches the voice on first use (this is how new voices
+    # get downloaded, since the UI greys them out only while offline).
+    if not voice_available(req.voice) and not hf_online():
+        raise HTTPException(
+            503,
+            f"Voice '{req.voice}' isn't downloaded yet and you appear to be offline. "
+            "Connect to the internet once to fetch it, then it works offline.",
+        )
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     # Fresh run: clear previous clips so numbering doesn't collide or pile up.
