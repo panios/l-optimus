@@ -2,7 +2,7 @@
 --extra-index-url https://download.pytorch.org/whl/cpu
 
 kokoro==0.9.4
-torch==2.4.1
+torch==2.12.0+cpu
 # kokoro 0.9.4 declares `transformers` with no upper bound, but transformers 5.x
 # removed the top-level `AlbertModel` import kokoro relies on (ModuleNotFoundError
 # at import). Pin to the 4.x line kokoro was built against.
